@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Search, ShieldCheck, LogIn, Trash2, Plus, CalendarDays, Camera, User, FileText, Users, Pencil, KeyRound, MoreHorizontal } from 'lucide-react';
 import './styles.css';
 
-import { OFFLINE, getNrcReference, searchCrimes, searchCrimesByFace, adminLogin, registerUser, userLogin, getProfile, listAccounts, manageAccount, changePassword, listCrimes, createCrime, deleteCrime, updateCrime, approveCrime, saveAccountPhoto } from './api.js';
+import { OFFLINE, getNrcReference, searchCrimes, searchCrimesByFace, adminLogin, registerUser, userLogin, getProfile, listAccounts, manageAccount, requestUserAdmin, changePassword, listCrimes, createCrime, deleteCrime, updateCrime, approveCrime, saveAccountPhoto } from './api.js';
 
 if (OFFLINE) Promise.all([
   import('@fontsource/noto-sans-myanmar/400.css'),
@@ -15,8 +15,8 @@ if (OFFLINE) Promise.all([
   import('@fontsource/space-grotesk/600.css'),
   import('@fontsource/space-grotesk/700.css'),
 ]).catch(() => {});
-const emptyRecord = { name:'', nrcReferenceId:'', nrcStateCode:'', nrcTownshipCode:'', nrcType:'N', nrcNumber:'', dateOfBirth:'', gender:'', crimeDate:'', crimeSection:'', crimeDetail:'', crimeDetailText:'', crimePdfName:'', crimePdfData:'', crimePhotoName:'', crimePhotoData:'', faceSignature:'', fatherName:'', address:'' };
-const labels = { name:'အမည်', nrcStateCode:'တိုင်း/ပြည်နယ်ကုဒ်', nrcTownshipCode:'မြို့နယ်ကုဒ်', nrcType:'အမျိုးအစား', nrcNumber:'နံပါတ် ၆ လုံး', dateOfBirth:'မွေးသက္ကရာဇ်', gender:'လိင်', crimeDate:'ပြစ်မှုဖြစ်ပွားသည့်နေ့', crimeSection:'ပုဒ်မ', crimeDetail:'ပြစ်မှုအသေးစိတ် ခေါင်းစဉ်', crimeDetailText:'အကြောင်းအရာ စာသား', fatherName:'အဘအမည်', address:'နေရပ်လိပ်စာ' };
+const emptyRecord = { name:'', nrcReferenceId:'', nrcStateCode:'', nrcTownshipCode:'', nrcType:'N', nrcNumber:'', dateOfBirth:'', gender:'', crimeDate:'', crimeSection:'', crimeDetail:'', crimePdfName:'', crimePdfData:'', crimePhotoName:'', crimePhotoData:'', faceSignature:'', fatherName:'', address:'' };
+const labels = { name:'အမည်', nrcStateCode:'တိုင်း/ပြည်နယ်ကုဒ်', nrcTownshipCode:'မြို့နယ်ကုဒ်', nrcType:'အမျိုးအစား', nrcNumber:'နံပါတ် ၆ လုံး', dateOfBirth:'မွေးသက္ကရာဇ်', gender:'လိင်', crimeDate:'ပြစ်မှုဖြစ်ပွားသည့်နေ့', crimeSection:'ပုဒ်မ', crimeDetail:'Crime title', fatherName:'အဘအမည်', address:'နေရပ်လိပ်စာ' };
 const computeFaceSignature = (dataUrl) => new Promise((resolve, reject) => {
   const image = new Image();
   image.onload = () => {
@@ -75,7 +75,7 @@ function RecordDetails({ record, refs }) {
   return <article className="result" key={record.id}><div className="result-top"><strong>{record.name}</strong><span>{nrcText(record, refs)}</span></div>
     <div className="detail-grid"><div><small>ပြစ်မှုဖြစ်ပွားသည့်နေ့</small><p>{record.crime_date?.slice(0,10)}</p></div><div><small>မွေးသက္ကရာဇ်</small><p>{record.date_of_birth?.slice(0,10) || 'မဖော်ပြထား'}</p></div><div><small>အဘအမည်</small><p>{record.father_name || 'မဖော်ပြထား'}</p></div><div><small>လိင်</small><p>{record.gender || 'မဖော်ပြထား'}</p></div></div>
     <div className="crime-detail">{record.crime_section && <><small>ပုဒ်မ</small><p>{record.crime_section}</p></>}
-      <small>ပြစ်မှုအသေးစိတ် ခေါင်းစဉ်</small><p><strong>{record.crime_detail}</strong></p>
+      <small>ပြစ်မှုခေါင်းစဉ်</small><p className="crime-title"><strong>{record.crime_detail}</strong></p>
       {(record.crime_detail_text || '') && <><small>အကြောင်းအရာ</small><p>{record.crime_detail_text}</p></>}
       {record.crime_pdf_data && <><small>PDF ဖိုင်</small><p><a href={record.crime_pdf_data} download={record.crime_pdf_name || 'crime-detail.pdf'}>{record.crime_pdf_name || 'Download PDF'}</a></p></>}
       {record.crime_photo_data && <><small>လူပုံ</small><p><a href={record.crime_photo_data} target="_blank" rel="noreferrer"><img className="crime-photo" src={record.crime_photo_data} alt={record.crime_photo_name || 'Crime subject'}/></a></p></>}
@@ -184,12 +184,14 @@ function Admin({ refs, onLogout }) {
   const [records, setRecords] = useState([]);
   const [profile, setProfile] = useState(null);
   const [accounts, setAccounts] = useState([]);
+  const [requestArmyNumber, setRequestArmyNumber] = useState('');
   const [passwords, setPasswords] = useState({ current: '', next: '', confirm: '' });
   const [accountTab,setAccountTab] = useState('info');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [message, setMessage] = useState('');
   const isAdmin = profile?.role === 'admin' || token === 'local-admin';
   const isAutoAdmin = token === 'local-admin' || profile?.is_auto_admin;
+  const pendingAccountCount = accounts.filter((account) => account.admin_request_status === 'pending').length;
   const load = async () => {
     const profileResponse = await getProfile(token);
     if (!profileResponse.ok) { localStorage.removeItem('crime_token'); setToken(null); return; }
@@ -205,7 +207,12 @@ function Admin({ refs, onLogout }) {
     if (response.ok) setAccounts(response.data);
   };
   useEffect(() => { if (token) { load(); } }, [token]);
-  useEffect(() => { if (token && isAutoAdmin) loadAccounts(); }, [token, isAutoAdmin]);
+  useEffect(() => {
+    if (!token || !isAutoAdmin) return undefined;
+    loadAccounts();
+    const interval = window.setInterval(loadAccounts, 30000);
+    return () => window.clearInterval(interval);
+  }, [token, isAutoAdmin]);
   const doLogin = async (event) => {
     event.preventDefault();
     setMessage('');
@@ -215,6 +222,15 @@ function Admin({ refs, onLogout }) {
     if (!response.ok) return setMessage(response.data?.message || 'Could not sign in.');
     localStorage.setItem('crime_token', response.data.token);
     setToken(response.data.token);
+  };
+  const requestUserAdminAccess = async (event) => {
+    event.preventDefault();
+    setMessage('');
+    const response = await requestUserAdmin(token, requestArmyNumber);
+    if (!response.ok) return setMessage(response.data?.message || 'Could not submit user-admin request.');
+    setRequestArmyNumber('');
+    setProfile((current) => ({ ...current, admin_request_status: 'pending' }));
+    setMessage('User-admin request submitted successfully. The auto admin will review it.');
   };
   const save = async (event) => {
     event.preventDefault();
@@ -241,7 +257,7 @@ function Admin({ refs, onLogout }) {
   const manage = async (accountId, action) => {
     const response = await manageAccount(token, accountId, action);
     if (!response.ok) return setMessage(response.data?.message);
-    setMessage(action === 'delete' ? 'Account deleted.' : 'Account permission updated.');
+    setMessage(action === 'delete' ? 'Account deleted.' : action === 'promote' ? 'User-admin request approved.' : action === 'reject' ? 'User-admin request rejected.' : 'Account permission updated.');
     loadAccounts();
   };
   const openAddTab = () => {
@@ -260,7 +276,7 @@ function Admin({ refs, onLogout }) {
       name:item.name || '', nrcReferenceId:String(item.nrc_reference_id || ''), nrcStateCode:String(item.nrc_state_code || ''),
       nrcTownshipCode:item.nrc_township_code || '', nrcType:item.nrc_type || 'N', nrcNumber:item.nrc_number || '',
       dateOfBirth:item.date_of_birth?.slice(0,10) || '', gender:item.gender || '', crimeDate:item.crime_date?.slice(0,10) || '',
-      crimeSection:item.crime_section || '', crimeDetail:item.crime_detail || '', crimeDetailText:item.crime_detail_text || '',
+      crimeSection:item.crime_section || '', crimeDetail:[item.crime_detail, item.crime_detail_text].filter(Boolean).join('\n'),
       crimePdfName:item.crime_pdf_name || '', crimePdfData:item.crime_pdf_data || '', crimePhotoName:item.crime_photo_name || '',
       crimePhotoData:item.crime_photo_data || '', faceSignature:item.face_signature || '', fatherName:item.father_name || '', address:item.address || ''
     });
@@ -300,7 +316,7 @@ function Admin({ refs, onLogout }) {
           <button type="button" aria-current={accountTab === 'info' ? 'page' : undefined} onClick={() => chooseAccountTab('info')}><User size={16}/> Account info</button>
           {isAdmin && <button type="button" aria-current={accountTab === 'add' ? 'page' : undefined} onClick={openAddTab}><Plus size={16}/> Add crime data</button>}
           {isAdmin && <button type="button" aria-current={accountTab === 'records' ? 'page' : undefined} onClick={() => chooseAccountTab('records')}><FileText size={16}/> Crime data</button>}
-          {isAutoAdmin && <button type="button" aria-current={accountTab === 'users' ? 'page' : undefined} onClick={() => chooseAccountTab('users')}><Users size={16}/> User management</button>}
+          {isAutoAdmin && <button type="button" aria-current={accountTab === 'users' ? 'page' : undefined} onClick={() => chooseAccountTab('users')}><Users size={16}/> User management{pendingAccountCount ? ` (${pendingAccountCount} pending)` : ''}</button>}
         </div>
       </details>
     </div>
@@ -314,6 +330,13 @@ function Admin({ refs, onLogout }) {
         <button className="ghost" type="button" onClick={() => setAccountTab('password')}><KeyRound size={16}/> Change password</button>
       </div>
       {isAdmin && <div className={`dashboard-cards${isAutoAdmin ? '' : ' single'}`}>{isAutoAdmin && <article><small>Total user accounts</small><strong>{accounts.length}</strong></article>}<article><small>Crime records</small><strong>{records.length}</strong></article></div>}
+      {profile && !isAdmin && <form className="admin-form" onSubmit={requestUserAdminAccess}>
+        <div className="form-heading"><ShieldCheck size={20}/><h2>Request user-admin access</h2></div>
+        <p>Normal accounts are active immediately. To request user-admin access, enter your Army number for the auto admin to review.</p>
+        {profile?.admin_request_status === 'pending'
+          ? <div className="success">Your user-admin request is waiting for auto-admin approval.</div>
+          : <><Field name="armyNumber" label="Army number" value={requestArmyNumber} onChange={setRequestArmyNumber} placeholder="Your Army number" maxLength="64" required/>{profile?.admin_request_status === 'rejected' && <p>Your previous request was rejected. You can submit a new request.</p>}<button className="primary" type="submit">Request user-admin access</button></>}
+      </form>}
     </section>}
     {accountTab === 'password' && <form className="admin-form password-screen" onSubmit={changeMyPassword}>
       <div className="form-heading"><KeyRound size={20}/><h2>Change password</h2></div>
@@ -334,14 +357,13 @@ function Admin({ refs, onLogout }) {
         <DateField name="crimeDate" value={record.crimeDate} onChange={(value) => setRecord((current) => ({ ...current, crimeDate: value }))} required/>
         <Field name="crimeSection" value={record.crimeSection} onChange={(value) => setRecord({ ...record, crimeSection: value })} required/>
         <Field name="address" value={record.address} onChange={(value) => setRecord({ ...record, address: value })}/>
-        <label className="field full"><span>{labels.crimeDetail}</span><input value={record.crimeDetail} onChange={(event) => setRecord({ ...record, crimeDetail: event.target.value })} required placeholder="Crime detail title"/></label>
-        <label className="field full"><span>{labels.crimeDetailText}</span><textarea value={record.crimeDetailText} onChange={(event) => setRecord({ ...record, crimeDetailText: event.target.value })} rows="4" placeholder="Crime text details"/></label>
+        <label className="field full"><span>{labels.crimeDetail}</span><textarea value={record.crimeDetail} onChange={(event) => setRecord({ ...record, crimeDetail: event.target.value })} rows="4" required placeholder="Crime title and details"/></label>
         <FilePicker label="PDF document" accept="application/pdf,.pdf" dataName="crimePdfData" fileName="crimePdfName" value={record.crimePdfName} onChange={(files) => setRecord((current) => ({ ...current, ...files }))}/>
         <FilePicker label="Human photo" accept="image/*" dataName="crimePhotoData" fileName="crimePhotoName" value={record.crimePhotoName} onChange={async (files) => { const signature = files.crimePhotoData ? await computeFaceSignature(files.crimePhotoData) : ''; setRecord((current) => ({ ...current, ...files, faceSignature: signature })); }}/>
       </div>
       {message && <div className="success">{message}</div>}<button className="primary" type="submit"><Plus size={18}/> {editId ? 'Repair record' : 'Save record'}</button>
     </form></>}
-    {accountTab === 'users' && isAutoAdmin && <section className="admin-list"><div className="section-title"><h2>Account management ({accounts.length})</h2></div>{accounts.map((account) => <div className="admin-row" key={account.id}><div><strong>{account.username}</strong><span>{account.role === 'admin' ? 'User admin' : 'Normal account'}</span></div><div className="account-actions"><button className="ghost" type="button" onClick={() => manage(account.id, account.role === 'admin' ? 'demote' : 'promote')}>{account.role === 'admin' ? 'Demote' : 'Upgrade to user admin'}</button><button className="icon-button" title="Delete account" onClick={() => { if (confirm('Delete this account?')) manage(account.id, 'delete'); }}><Trash2 size={17}/></button></div></div>)}</section>}
+    {accountTab === 'users' && isAutoAdmin && <section className="admin-list"><div className="section-title"><h2>Account management ({accounts.length})</h2><p>{pendingAccountCount} pending user-admin request{pendingAccountCount === 1 ? '' : 's'}</p></div>{accounts.map((account) => <div className="admin-row" key={account.id}><div><strong>{account.username}</strong>{account.army_number && <span>Army number: {account.army_number}</span>}<span>{account.admin_request_status === 'pending' ? 'Pending user-admin request' : account.admin_request_status === 'rejected' ? 'Request rejected' : account.role === 'admin' ? 'User admin' : 'Normal account'}</span></div><div className="account-actions">{account.admin_request_status === 'pending' && <><button className="ghost" type="button" onClick={() => manage(account.id, 'promote')}>Approve as user admin</button><button className="ghost" type="button" onClick={() => manage(account.id, 'reject')}>Reject request</button></>}{account.role === 'admin' && <button className="ghost" type="button" onClick={() => manage(account.id, 'demote')}>Demote</button>}<button className="icon-button" title="Delete account" onClick={() => { if (confirm('Delete account?')) manage(account.id, 'delete'); }}><Trash2 size={17}/></button></div></div>)}</section>}
     {accountTab === 'records' && isAdmin && <section className="admin-list"><div className="section-title"><h2>Crime data ({records.length})</h2></div>{records.map((item) => {
       const ownsRecord = profile?.id != null && String(item.owner_id) === String(profile.id);
       return <div className="admin-row" key={item.id}><div><strong>{item.name}</strong><span>{nrcText(item, refs)} · {item.crime_section ? `ပုဒ်မ ${item.crime_section} · ` : ''}{item.crime_detail}</span><span>Status: {item.approval_status || 'approved'}</span></div><div className="account-actions">{isAutoAdmin && (item.approval_status || 'approved') === 'pending' && <button className="ghost" type="button" onClick={async () => { await approveCrime(token,item.id,'approved'); load(); }}>Accept</button>}{(isAutoAdmin || ownsRecord) && <button className="ghost" type="button" onClick={() => startEdit(item)}><Pencil size={16}/> Repair</button>}{(isAutoAdmin || ownsRecord) && <button className="icon-button" title="Delete" onClick={() => remove(item.id)}><Trash2 size={17}/></button>}</div></div>;

@@ -51,13 +51,20 @@ adb install "apk\Crime-Detector-debug.apk"
 
 ## Device accounts
 
-Users can create a username and password from **Administration → New user**.
-Each account's records are stored in the app's private IndexedDB storage on
-that phone, and account views can only list or delete their own records. Public
-NRC search does not require sign-in and searches records saved by every account
-on that phone. Anyone with access to the app on the device can therefore view
-matching personal and crime-record details. The administrator login remains
-available from the same sign-in screen.
+Create a normal account with a username and password to sign in immediately.
+From **Account info**, a signed-in user can submit a separate user-admin
+request with their Army number. Only submitted requests appear as pending in
+the auto admin's **User management** section; the auto admin can approve or
+reject each request. Requesting users can continue using their normal accounts
+while they wait. Since this APK is fully offline, requests are visible only to
+the auto admin on that same device and are not sent to other devices.
+
+Each approved account's records are stored in the app's private IndexedDB
+storage on that phone, and account views can only list or delete their own
+records. Public NRC search does not require sign-in and searches records saved
+by every account on that phone. Anyone with access to the app on the device can
+therefore view matching personal and crime-record details. The administrator
+login remains available from the same sign-in screen.
 
 ## Default admin login
 

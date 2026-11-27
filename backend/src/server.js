@@ -16,7 +16,8 @@ const authenticate = (req, res, next) => {
   catch { res.status(401).json({ message: 'အုပ်ချုပ်သူ အကောင့်ဖြင့် ဝင်ရောက်ရန်လိုအပ်ပါသည်။' }); }
 };
 const requireAdmin = (req, res, next) => req.admin?.role === 'admin' ? next() : res.status(403).json({ message: 'Administrator permission required.' });
-const nrcParams = (body, reference) => [body.name?.trim(), reference.state_code, reference.township_code_mm, reference.id, body.nrcType, body.nrcNumber?.trim(), body.dateOfBirth || null, body.gender?.trim() || null, body.crimeDate, body.crimeSection?.trim(), body.crimeDetail?.trim(), body.crimeDetailText?.trim() || '', body.crimePdfName?.trim() || null, body.crimePdfData || null, body.crimePhotoName?.trim() || null, body.crimePhotoData || null, body.faceSignature || null, body.fatherName?.trim() || null, body.address?.trim() || null];
+const requireAutoAdmin = (req, res, next) => req.admin?.id === 'admin' ? next() : res.status(403).json({ message: 'Only the auto administrator can manage account requests.' });
+const nrcParams = (body, reference) => [body.name?.trim(), reference.state_code, reference.township_code_mm, reference.id, body.nrcType, body.nrcNumber?.trim(), body.dateOfBirth || null, body.gender?.trim() || null, body.crimeDate, body.crimeSection?.trim(), body.crimeDetail?.trim(), '', body.crimePdfName?.trim() || null, body.crimePdfData || null, body.crimePhotoName?.trim() || null, body.crimePhotoData || null, body.faceSignature || null, body.fatherName?.trim() || null, body.address?.trim() || null];
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.get('/api/nrc-reference', asyncRoute(async (req, res) => { const { rows } = await pool.query('SELECT * FROM nrc_reference ORDER BY state_code, township_mm'); res.json(rows); }));
@@ -46,15 +47,29 @@ app.post('/api/auth/register', asyncRoute(async (req, res) => {
 }));
 app.post('/api/auth/login', asyncRoute(async (req, res) => {
   const username = String(req.body?.username || '').trim().toLowerCase();
-  const { rows } = await pool.query('SELECT id,username,password_hash,role,created_at FROM users WHERE username=$1', [username]);
+  const { rows } = await pool.query('SELECT id,username,password_hash,role FROM users WHERE username=$1', [username]);
   const user = rows[0];
   if (!user || !(await bcrypt.compare(String(req.body?.password || ''), user.password_hash))) return res.status(401).json({ message: 'Username or password is incorrect.' });
-  res.json({ token: jwt.sign({ id: String(user.id), username: user.username, role: user.role }, process.env.JWT_SECRET, { expiresIn: '8h' }), account: { id: user.id, username: user.username, role: user.role, created_at: user.created_at } });
+  res.json({ token: jwt.sign({ id: String(user.id), username: user.username, role: user.role }, process.env.JWT_SECRET, { expiresIn: '8h' }), account: { id: user.id, username: user.username, role: user.role } });
 }));
 app.get('/api/account/profile', authenticate, asyncRoute(async (req, res) => {
   if (req.admin.id === 'admin') return res.json({ id: req.admin.id, username: req.admin.username, role: req.admin.role, is_auto_admin: true, account_photo: '' });
-  const { rows } = await pool.query('SELECT id,username,role,account_photo FROM users WHERE id=$1', [req.admin.id]);
+  const { rows } = await pool.query('SELECT id,username,role,admin_request_status,account_photo FROM users WHERE id=$1', [req.admin.id]);
   res.json(rows[0] || null);
+}));
+app.post('/api/account/admin-request', authenticate, asyncRoute(async (req, res) => {
+  if (req.admin.id === 'admin') return res.status(403).json({ message: 'The auto administrator already has administrator access.' });
+  const armyNumber = String(req.body?.armyNumber || '').trim();
+  if (!armyNumber || armyNumber.length > 64) return res.status(400).json({ message: 'Enter a valid Army number (up to 64 characters).' });
+  const { rows: accounts } = await pool.query('SELECT role,admin_request_status FROM users WHERE id=$1', [req.admin.id]);
+  const account = accounts[0];
+  if (!account) return res.status(404).json({ message: 'Account not found.' });
+  if (account.role === 'admin') return res.status(403).json({ message: 'This account already has user-admin access.' });
+  if (account.admin_request_status === 'pending') return res.status(409).json({ message: 'Your user-admin request is already pending.' });
+  try {
+    await pool.query("UPDATE users SET army_number=$1,admin_request_status='pending' WHERE id=$2", [armyNumber, req.admin.id]);
+    res.status(201).json({ ok: true });
+  } catch (error) { if (error.code === '23505') return res.status(400).json({ message: 'That Army number is already attached to another request.' }); throw error; }
 }));
 app.patch('/api/account/profile/photo', authenticate, asyncRoute(async (req, res) => {
   if (req.admin.id === 'admin') return res.json({ ok: true });
@@ -70,21 +85,26 @@ app.patch('/api/account/password', authenticate, asyncRoute(async (req, res) => 
   await pool.query('UPDATE users SET password_hash=$1 WHERE id=$2', [await bcrypt.hash(newPassword, 10), req.admin.id]);
   res.json({ ok: true });
 }));
-app.get('/api/admin/accounts', authenticate, requireAdmin, asyncRoute(async (req, res) => {
-  const { rows } = await pool.query('SELECT id,username,role,account_photo,created_at FROM users ORDER BY created_at DESC');
+app.get('/api/admin/accounts', authenticate, requireAutoAdmin, asyncRoute(async (req, res) => {
+  const { rows } = await pool.query("SELECT id,username,role,army_number,admin_request_status,account_photo,created_at FROM users ORDER BY CASE WHEN admin_request_status='pending' THEN 0 ELSE 1 END, created_at DESC");
   res.json(rows);
 }));
-app.patch('/api/admin/accounts/:id/promote', authenticate, requireAdmin, asyncRoute(async (req, res) => {
-  const { rowCount } = await pool.query("UPDATE users SET role='admin' WHERE id=$1", [req.params.id]);
-  if (!rowCount) return res.status(404).json({ message: 'Account not found.' });
+app.patch('/api/admin/accounts/:id/promote', authenticate, requireAutoAdmin, asyncRoute(async (req, res) => {
+  const { rowCount } = await pool.query("UPDATE users SET role='admin',admin_request_status='approved' WHERE id=$1 AND admin_request_status='pending'", [req.params.id]);
+  if (!rowCount) return res.status(404).json({ message: 'No pending user-admin request found.' });
   res.json({ ok: true });
 }));
-app.patch('/api/admin/accounts/:id/demote', authenticate, requireAdmin, asyncRoute(async (req, res) => {
+app.patch('/api/admin/accounts/:id/demote', authenticate, requireAutoAdmin, asyncRoute(async (req, res) => {
   const { rowCount } = await pool.query("UPDATE users SET role='user' WHERE id=$1", [req.params.id]);
   if (!rowCount) return res.status(404).json({ message: 'Account not found.' });
   res.json({ ok: true });
 }));
-app.delete('/api/admin/accounts/:id/delete', authenticate, requireAdmin, asyncRoute(async (req, res) => {
+app.patch('/api/admin/accounts/:id/reject', authenticate, requireAutoAdmin, asyncRoute(async (req, res) => {
+  const { rowCount } = await pool.query("UPDATE users SET admin_request_status='rejected' WHERE id=$1 AND admin_request_status='pending'", [req.params.id]);
+  if (!rowCount) return res.status(404).json({ message: 'No pending user-admin request found.' });
+  res.json({ ok: true });
+}));
+app.delete('/api/admin/accounts/:id/delete', authenticate, requireAutoAdmin, asyncRoute(async (req, res) => {
   await pool.query('DELETE FROM users WHERE id=$1', [req.params.id]);
   res.status(204).end();
 }));
@@ -148,7 +168,7 @@ app.patch('/api/admin/crimes/:id', authenticate, requireAdmin, asyncRoute(async 
   const { rows: updated } = await pool.query('UPDATE crime_records SET name=$1,nrc_state_code=$2,nrc_township_code=$3,nrc_reference_id=$4,nrc_type=$5,nrc_number=$6,date_of_birth=$7,gender=$8,crime_date=$9,crime_section=$10,crime_detail=$11,crime_detail_text=$12,crime_pdf_name=$13,crime_pdf_data=$14,crime_photo_name=$15,crime_photo_data=$16,face_signature=$17,father_name=$18,address=$19,approval_status=$20,updated_at=NOW() WHERE id=$21 RETURNING *', [
     req.body.name?.trim(), reference.state_code, reference.township_code_mm, reference.id, req.body.nrcType, req.body.nrcNumber,
     req.body.dateOfBirth || null, req.body.gender || null, req.body.crimeDate, req.body.crimeSection?.trim(), req.body.crimeDetail?.trim(),
-    req.body.crimeDetailText?.trim() || '', req.body.crimePdfName || null, req.body.crimePdfData || null, req.body.crimePhotoName || null,
+    '', req.body.crimePdfName || null, req.body.crimePdfData || null, req.body.crimePhotoName || null,
     req.body.crimePhotoData || null, req.body.faceSignature || null, req.body.fatherName?.trim() || null, req.body.address?.trim() || null,
     req.admin.id === 'admin' ? 'approved' : 'pending', req.params.id
   ]);

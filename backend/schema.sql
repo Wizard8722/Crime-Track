@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS users (
   username TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','admin')),
+  army_number TEXT,
+  admin_request_status TEXT CHECK (admin_request_status IN ('pending','approved','rejected')),
+  approval_status TEXT NOT NULL DEFAULT 'approved' CHECK (approval_status IN ('pending','approved','rejected')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE crime_records ADD COLUMN IF NOT EXISTS nrc_reference_id BIGINT REFERENCES nrc_reference(id);
@@ -46,6 +49,11 @@ ALTER TABLE crime_records ADD COLUMN IF NOT EXISTS crime_section TEXT NOT NULL D
 ALTER TABLE crime_records ADD COLUMN IF NOT EXISTS owner_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE crime_records ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'approved' CHECK (approval_status IN ('pending','approved','rejected'));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS account_photo TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS army_number TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_request_status TEXT CHECK (admin_request_status IN ('pending','approved','rejected'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'approved' CHECK (approval_status IN ('pending','approved','rejected'));
+UPDATE users SET approval_status='approved',army_number=NULL WHERE approval_status='pending';
+CREATE UNIQUE INDEX IF NOT EXISTS users_army_number_idx ON users (UPPER(BTRIM(army_number))) WHERE army_number IS NOT NULL AND BTRIM(army_number) <> '';
 CREATE INDEX IF NOT EXISTS crime_records_nrc_idx ON crime_records (nrc_state_code, nrc_township_code, nrc_type, nrc_number);
 CREATE INDEX IF NOT EXISTS crime_records_nrc_reference_idx ON crime_records (nrc_reference_id, nrc_type, nrc_number);
 CREATE INDEX IF NOT EXISTS crime_records_nrc_number_idx ON crime_records (nrc_number);

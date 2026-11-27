@@ -3,7 +3,7 @@
 // the device, so every search / create / delete works with no internet.
 
 const DB_NAME = 'crime_track';
-const DB_VERSION = 3;
+const DB_VERSION = 5;
 
 const DEFAULT_USERNAME = import.meta.env.VITE_ADMIN_USERNAME || 'admin';
 const DEFAULT_PASSWORD = import.meta.env.VITE_ADMIN_PASSWORD || 'admin123';
@@ -19,7 +19,7 @@ export const openDb = () => {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const db = request.result;
       if (!db.objectStoreNames.contains('crime_records')) {
         const records = db.createObjectStore('crime_records', { keyPath: 'id', autoIncrement: true });
@@ -29,6 +29,23 @@ export const openDb = () => {
       if (!db.objectStoreNames.contains('accounts')) {
         const accounts = db.createObjectStore('accounts', { keyPath: 'id' });
         accounts.createIndex('by_username', 'username', { unique: true });
+      }
+      const accounts = request.transaction.objectStore('accounts');
+      if (!accounts.indexNames.contains('by_army_number')) accounts.createIndex('by_army_number', 'army_number_key', { unique: true });
+      if (event.oldVersion < 5) {
+        const cursorRequest = accounts.openCursor();
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result;
+          if (!cursor) return;
+          const account = cursor.value;
+          if (account.approval_status === 'pending') {
+            delete account.approval_status;
+            delete account.army_number;
+            delete account.army_number_key;
+            cursor.update(account);
+          }
+          cursor.continue();
+        };
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -81,7 +98,7 @@ export const createAccount = async (username, password) => {
   if (!/^(?=.{3,64}$)[\p{L}\p{N}._ -]+$/u.test(cleanUsername) || String(password ?? '').length < 6) return { error: 'Use a username of 3–64 letters, numbers, spaces, dots, underscores or hyphens and a password of at least 6 characters.' };
   const db = await openDb();
   const salt = randomSalt();
-  const account = { id: `user:${cleanUsername}`, username: cleanUsername, role: 'user', account_photo: '', salt, hash: await hashPassword(String(password), salt), created_at: new Date().toISOString() };
+  const account = { id: `user:${cleanUsername}`, username: cleanUsername, role: 'user', admin_request_status: null, account_photo: '', salt, hash: await hashPassword(String(password), salt), created_at: new Date().toISOString() };
   try {
     await toPromise(db.transaction('accounts', 'readwrite').objectStore('accounts').add(account));
   } catch (error) {
@@ -95,19 +112,36 @@ export const signInAccount = async (username, password) => {
   const db = await openDb();
   const account = await toPromise(db.transaction('accounts', 'readonly').objectStore('accounts').index('by_username').get(normalizeUsername(username)));
   if (!account || (await hashPassword(String(password ?? ''), account.salt)) !== account.hash) return null;
-  return { id: account.id, username: account.username, role: account.role || 'user' };
+  return { id: account.id, username: account.username, role: account.role || 'user', admin_request_status: account.admin_request_status || null };
 };
 
 export const getAccount = async (accountId) => {
   const db = await openDb();
   const account = await toPromise(db.transaction('accounts', 'readonly').objectStore('accounts').get(accountId));
-  return account ? { id: account.id, username: account.username, role: account.role || 'user', account_photo: account.account_photo || '', created_at: account.created_at } : null;
+  return account ? { id: account.id, username: account.username, role: account.role || 'user', admin_request_status: account.admin_request_status || null, account_photo: account.account_photo || '', created_at: account.created_at } : null;
 };
 
 export const listAccounts = async () => {
   const db = await openDb();
   const accounts = await toPromise(db.transaction('accounts', 'readonly').objectStore('accounts').getAll());
-  return accounts.map(({ id, username, role, account_photo, created_at }) => ({ id, username, role: role || 'user', account_photo: account_photo || '', created_at }));
+  return accounts.map(({ id, username, role, army_number, admin_request_status, account_photo, created_at }) => ({ id, username, role: role || 'user', army_number: army_number || '', admin_request_status: admin_request_status || null, account_photo: account_photo || '', created_at }));
+};
+
+export const requestAdminAccess = async (accountId, armyNumber) => {
+  const cleanArmyNumber = String(armyNumber ?? '').trim();
+  if (!cleanArmyNumber || cleanArmyNumber.length > 64) return { error: 'Enter a valid Army number (up to 64 characters).' };
+  const db = await openDb();
+  const store = db.transaction('accounts', 'readwrite').objectStore('accounts');
+  const account = await toPromise(store.get(accountId));
+  if (!account || account.role === 'admin') return { error: 'Only a normal user account can request user-admin access.' };
+  if (account.admin_request_status === 'pending') return { error: 'Your user-admin request is already pending.' };
+  try {
+    await toPromise(store.put({ ...account, army_number: cleanArmyNumber, army_number_key: cleanArmyNumber.toUpperCase(), admin_request_status: 'pending' }));
+  } catch (error) {
+    if (error?.name === 'ConstraintError') return { error: 'That Army number is already attached to another request.' };
+    throw error;
+  }
+  return { ok: true };
 };
 
 export const updateAccountPhoto = async (accountId, accountPhoto) => {
@@ -125,7 +159,17 @@ export const setAccountRole = async (accountId, role) => {
   const store = db.transaction('accounts', 'readwrite').objectStore('accounts');
   const account = await toPromise(store.get(accountId));
   if (!account) return false;
-  await toPromise(store.put({ ...account, role }));
+  if (role === 'admin' && account.admin_request_status !== 'pending') return false;
+  await toPromise(store.put({ ...account, role, admin_request_status: role === 'admin' ? 'approved' : account.admin_request_status }));
+  return true;
+};
+
+export const rejectAdminRequest = async (accountId) => {
+  const db = await openDb();
+  const store = db.transaction('accounts', 'readwrite').objectStore('accounts');
+  const account = await toPromise(store.get(accountId));
+  if (!account || account.admin_request_status !== 'pending') return false;
+  await toPromise(store.put({ ...account, admin_request_status: 'rejected' }));
   return true;
 };
 

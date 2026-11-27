@@ -1,4 +1,4 @@
-import { verifyAdmin, createAccount, signInAccount, getAccount, listAccounts as listAccountsOffline, setAccountRole, deleteAccount, changeAccountPassword, changeAdminPassword, updateAccountPhoto, searchRecords, searchRecordsByFace, allRecords, insertRecord, removeRecord, updateRecord, setRecordApproval } from './db.js';
+import { verifyAdmin, createAccount, signInAccount, getAccount, listAccounts as listAccountsOffline, requestAdminAccess, setAccountRole, rejectAdminRequest, deleteAccount, changeAccountPassword, changeAdminPassword, updateAccountPhoto, searchRecords, searchRecordsByFace, allRecords, insertRecord, removeRecord, updateRecord, setRecordApproval } from './db.js';
 
 export const OFFLINE = import.meta.env.VITE_OFFLINE === 'true';
 const API = import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000/api';
@@ -111,20 +111,23 @@ export const getProfile = async (token) => {
 export const listAccounts = async (token) => {
   if (!OFFLINE) return http('/admin/accounts', { headers: authHeaders(token) });
   if (token === 'local-admin') return ok(await listAccountsOffline());
-  const account = await getAccount(accountFromToken(token));
-  return account?.role === 'admin' ? ok(await listAccountsOffline()) : fail(403, 'Administrator permission required.');
+  return fail(403, 'Only the auto administrator can manage account requests.');
+};
+export const requestUserAdmin = async (token, armyNumber) => {
+  if (!OFFLINE) return http('/account/admin-request', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders(token) }, body: JSON.stringify({ armyNumber }) });
+  const denied = guard(token);
+  if (denied) return denied;
+  if (token === 'local-admin') return fail(403, 'The auto administrator already has administrator access.');
+  const result = await requestAdminAccess(accountFromToken(token), armyNumber);
+  return result.error ? fail(400, result.error) : ok(null);
 };
 export const manageAccount = async (token, accountId, action) => {
   if (!OFFLINE) return http(`/admin/accounts/${encodeURIComponent(accountId)}/${action}`, { method: action === 'delete' ? 'DELETE' : 'PATCH', headers: authHeaders(token) });
-  let allowed = token === 'local-admin';
-  if (!allowed) {
-    const account = await getAccount(accountFromToken(token));
-    allowed = account?.role === 'admin';
-  }
-  if (!allowed) return fail(403, 'Administrator permission required.');
+  if (token !== 'local-admin') return fail(403, 'Only the auto administrator can manage account requests.');
   if (action === 'delete') return ok(await deleteAccount(accountId));
-  if (action === 'promote') return (await setAccountRole(accountId, 'admin')) ? ok(null) : fail(404, 'Account not found.');
+  if (action === 'promote') return (await setAccountRole(accountId, 'admin')) ? ok(null) : fail(404, 'No pending user-admin request found.');
   if (action === 'demote') return (await setAccountRole(accountId, 'user')) ? ok(null) : fail(404, 'Account not found.');
+  if (action === 'reject') return (await rejectAdminRequest(accountId)) ? ok(null) : fail(404, 'No pending user-admin request found.');
   return fail(400, 'Unknown account action.');
 };
 export const changePassword = async (token, currentPassword, newPassword) => {
@@ -161,7 +164,7 @@ export const createCrime = async (token, record) => {
     if (!record.name?.trim() || !reference || !['N','E','P'].includes(type) || !/^\d{6}$/.test(number) || !record.crimeDate || !record.crimeSection?.trim() || !record.crimeDetail?.trim()) return fail(400, MESSAGES.required);
     const now = new Date().toISOString();
     const ownerId = token === 'local-admin' ? null : accountFromToken(token);
-    const row = { name: record.name.trim(), nrc_state_code: reference.state_code, nrc_township_code: reference.township_code_mm, nrc_reference_id: reference.id, nrc_type: type, nrc_number: number, date_of_birth: record.dateOfBirth || null, gender: record.gender?.trim() || null, crime_date: record.crimeDate, crime_section: record.crimeSection.trim(), crime_detail: record.crimeDetail.trim(), crime_detail_text: record.crimeDetailText?.trim() || '', crime_pdf_name: record.crimePdfName || null, crime_pdf_data: record.crimePdfData || null, crime_photo_name: record.crimePhotoName || null, crime_photo_data: record.crimePhotoData || null, face_signature: record.faceSignature || null, father_name: record.fatherName?.trim() || null, address: record.address?.trim() || null, approval_status: token === 'local-admin' ? 'approved' : 'pending', created_at: now, updated_at: now };
+    const row = { name: record.name.trim(), nrc_state_code: reference.state_code, nrc_township_code: reference.township_code_mm, nrc_reference_id: reference.id, nrc_type: type, nrc_number: number, date_of_birth: record.dateOfBirth || null, gender: record.gender?.trim() || null, crime_date: record.crimeDate, crime_section: record.crimeSection.trim(), crime_detail: record.crimeDetail.trim(), crime_detail_text: '', crime_pdf_name: record.crimePdfName || null, crime_pdf_data: record.crimePdfData || null, crime_photo_name: record.crimePhotoName || null, crime_photo_data: record.crimePhotoData || null, face_signature: record.faceSignature || null, father_name: record.fatherName?.trim() || null, address: record.address?.trim() || null, approval_status: token === 'local-admin' ? 'approved' : 'pending', created_at: now, updated_at: now };
     return ok(await insertRecord(row, accountFromToken(token)));
   }
   return http('/admin/crimes', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders(token) }, body: JSON.stringify(record) });
@@ -194,7 +197,7 @@ export const updateCrime = async (token, id, record) => {
     nrc_reference_id: reference.id, nrc_type: record.nrcType, nrc_number: String(record.nrcNumber || ''),
     date_of_birth: record.dateOfBirth || null, gender: record.gender || null, crime_date: record.crimeDate,
     crime_section: record.crimeSection?.trim(), crime_detail: record.crimeDetail?.trim(),
-    crime_detail_text: record.crimeDetailText?.trim() || '', crime_pdf_name: record.crimePdfName || null,
+    crime_detail_text: '', crime_pdf_name: record.crimePdfName || null,
     crime_pdf_data: record.crimePdfData || null, crime_photo_name: record.crimePhotoName || null,
     crime_photo_data: record.crimePhotoData || null, face_signature: record.faceSignature || null,
     father_name: record.fatherName?.trim() || null, address: record.address?.trim() || null
