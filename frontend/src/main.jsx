@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Search, ShieldCheck, LogIn, Trash2, Plus, CalendarDays, Camera, User, FileText, Users, Pencil, KeyRound, MoreHorizontal } from 'lucide-react';
 import './styles.css';
+import { computeFaceSignature, faceErrorMessage } from './face.js';
 
 import { OFFLINE, getNrcReference, searchCrimes, searchCrimesByFace, adminLogin, registerUser, userLogin, getProfile, listAccounts, manageAccount, requestUserAdmin, changePassword, listCrimes, createCrime, deleteCrime, updateCrime, approveCrime, saveAccountPhoto } from './api.js';
 
@@ -17,30 +18,6 @@ if (OFFLINE) Promise.all([
 ]).catch(() => {});
 const emptyRecord = { name:'', nrcReferenceId:'', nrcStateCode:'', nrcTownshipCode:'', nrcType:'N', nrcNumber:'', dateOfBirth:'', gender:'', crimeDate:'', crimeSection:'', crimeDetail:'', crimePdfName:'', crimePdfData:'', crimePhotoName:'', crimePhotoData:'', faceSignature:'', fatherName:'', address:'' };
 const labels = { name:'အမည်', nrcStateCode:'တိုင်း/ပြည်နယ်ကုဒ်', nrcTownshipCode:'မြို့နယ်ကုဒ်', nrcType:'အမျိုးအစား', nrcNumber:'နံပါတ် ၆ လုံး', dateOfBirth:'မွေးသက္ကရာဇ်', gender:'လိင်', crimeDate:'ပြစ်မှုဖြစ်ပွားသည့်နေ့', crimeSection:'ပုဒ်မ', crimeDetail:'Crime title', fatherName:'အဘအမည်', address:'နေရပ်လိပ်စာ' };
-const computeFaceSignature = (dataUrl) => new Promise((resolve, reject) => {
-  const image = new Image();
-  image.onload = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 17;
-    canvas.height = 16;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    context.drawImage(image, 0, 0, 17, 16);
-    const pixels = context.getImageData(0, 0, 17, 16).data;
-    let binary = '';
-    for (let y = 0; y < 16; y += 1) {
-      for (let x = 0; x < 16; x += 1) {
-        const index = (y * 17 + x) * 4;
-        const nextIndex = (y * 17 + x + 1) * 4;
-        const light = pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114;
-        const nextLight = pixels[nextIndex] * 0.299 + pixels[nextIndex + 1] * 0.587 + pixels[nextIndex + 2] * 0.114;
-        binary += light < nextLight ? '1' : '0';
-      }
-    }
-    resolve(binary.match(/.{1,4}/g).map((bits) => parseInt(bits, 2).toString(16)).join('').padStart(64, '0'));
-  };
-  image.onerror = () => reject(new Error('Unable to read the face photo.'));
-  image.src = dataUrl;
-});
 const nrcText = (record, refs) => { const ref = refs.find((item) => String(item.id) === String(record.nrcReferenceId ?? record.nrc_reference_id)); return `${record.nrc_state_code || record.nrcStateCode}/${record.nrc_township_code || record.nrcTownshipCode}(${record.nrc_type || record.nrcType})${record.nrc_number || record.nrcNumber}${ref ? ` · ${ref.township_mm}` : ''}`; };
 function Field({ name, label, value, onChange, ...props }) { return <label className="field"><span>{label || labels[name]}</span><input value={value} onChange={(event) => onChange(event.target.value)} {...props} /></label>; }
 function DateField({ name, value, onChange, required = false }) {
@@ -59,7 +36,7 @@ function DateField({ name, value, onChange, required = false }) {
   };
   return <label className="field date-field"><span>{labels[name]}</span><span className="date-input-row"><input className={error ? 'date-text invalid' : 'date-text'} type="text" inputMode="numeric" placeholder="YYYY-MM-DD" value={value} onChange={(event) => { onChange(event.target.value); setError(''); }} onBlur={validate} aria-invalid={Boolean(error)} aria-describedby={error ? `${name}-error` : undefined} required={required} /><span className="calendar-control"><CalendarDays size={18}/><input ref={picker} type="date" aria-label={`Choose ${labels[name]} from calendar`} value={/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : ''} onChange={(event) => { onChange(event.target.value); setError(''); }} /></span></span>{error && <small className="date-error" id={`${name}-error`}>{error}</small>}</label>;
 }
-function NrcPicker({ record, setRecord, refs, optional = false }) { const stateRefs = refs.filter((item, index, all) => all.findIndex((other) => other.state_code === item.state_code) === index); const townshipRefs = refs.filter((item) => String(item.state_code) === String(record.nrcStateCode)); return <div className="nrc-grid"><label className="field"><span>{labels.nrcStateCode}</span><select value={record.nrcStateCode} onChange={(e) => setRecord({...record,nrcStateCode:e.target.value,nrcReferenceId:'',nrcTownshipCode:''})}><option value="">{optional ? 'အားလုံး' : 'ရွေးပါ'}</option>{stateRefs.map((item) => <option key={item.state_code} value={item.state_code}>{item.state_code} / {item.state_mm}</option>)}</select></label><label className="field"><span>{labels.nrcTownshipCode}</span><select value={record.nrcReferenceId} onChange={(e) => { const selected = townshipRefs.find((item) => String(item.id) === e.target.value); setRecord({...record,nrcReferenceId:e.target.value,nrcTownshipCode:selected?.township_code_mm || ''}); }} disabled={!record.nrcStateCode}><option value="">{optional ? 'အားလုံး' : 'ရွေးပါ'}</option>{townshipRefs.map((item) => <option key={item.id} value={item.id}>{item.township_code_mm} / {item.township_mm}</option>)}</select></label><label className="field"><span>{labels.nrcType}</span><select value={record.nrcType} onChange={(e) => setRecord({...record,nrcType:e.target.value})}>{optional && <option value="">အားလုံး</option>}<option value="N">နိုင်ငံသား</option><option value="E">ဧည့်နိုင်ငံသား</option><option value="P">ပြုနိုင်ငံသား</option></select></label><Field name="nrcNumber" value={record.nrcNumber} onChange={(value) => setRecord({...record,nrcNumber:value.replace(/\D/g,'').slice(0,6)})} inputMode="numeric" maxLength="6" placeholder="000000" required /></div>; }
+function NrcPicker({ record, setRecord, refs, optional = false }) { const referenceItems = Array.isArray(refs) ? refs : []; const stateRefs = referenceItems.filter((item, index, all) => all.findIndex((other) => other.state_code === item.state_code) === index); const townshipRefs = referenceItems.filter((item) => String(item.state_code) === String(record.nrcStateCode)); return <div className="nrc-grid"><label className="field"><span>{labels.nrcStateCode}</span><select value={record.nrcStateCode} onChange={(e) => setRecord({...record,nrcStateCode:e.target.value,nrcReferenceId:'',nrcTownshipCode:''})}><option value="">{optional ? 'အားလုံး' : 'ရွေးပါ'}</option>{stateRefs.map((item) => <option key={item.state_code} value={item.state_code}>{item.state_code} / {item.state_mm}</option>)}</select></label><label className="field"><span>{labels.nrcTownshipCode}</span><select value={record.nrcReferenceId} onChange={(e) => { const selected = townshipRefs.find((item) => String(item.id) === e.target.value); setRecord({...record,nrcReferenceId:e.target.value,nrcTownshipCode:selected?.township_code_mm || ''}); }} disabled={!record.nrcStateCode}><option value="">{optional ? 'အားလုံး' : 'ရွေးပါ'}</option>{townshipRefs.map((item) => <option key={item.id} value={item.id}>{item.township_code_mm} / {item.township_mm}</option>)}</select></label><label className="field"><span>{labels.nrcType}</span><select value={record.nrcType} onChange={(e) => setRecord({...record,nrcType:e.target.value})}>{optional && <option value="">အားလုံး</option>}<option value="N">နိုင်ငံသား</option><option value="E">ဧည့်နိုင်ငံသား</option><option value="P">ပြုနိုင်ငံသား</option></select></label><Field name="nrcNumber" value={record.nrcNumber} onChange={(value) => setRecord({...record,nrcNumber:value.replace(/\D/g,'').slice(0,6)})} inputMode="numeric" maxLength="6" placeholder="000000" required /></div>; }
 function FilePicker({ label, accept, dataName, fileName, value, onChange }) {
   const choose = (event) => {
     const file = event.target.files?.[0];
@@ -155,7 +132,7 @@ function PublicSearch({ refs }) {
     const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
     setFacePhoto(dataUrl);
     setFacePhotoName('camera-capture.jpg');
-    try { setSignature(await computeFaceSignature(dataUrl)); closeCamera(); } catch { setError('Unable to read the captured face.'); }
+    try { setError(''); setSignature(await computeFaceSignature(dataUrl)); closeCamera(); } catch (scanError) { setSignature(''); setError(faceErrorMessage(scanError)); }
   };
   const faceSearch = async (event) => {
     event.preventDefault(); setError('');
@@ -281,6 +258,7 @@ function Admin({ refs, onLogout }) {
       crimePhotoData:item.crime_photo_data || '', faceSignature:item.face_signature || '', fatherName:item.father_name || '', address:item.address || ''
     });
     setEditId(item.id); setAccountTab('add'); setMessage('');
+    if (item.crime_photo_data && !String(item.face_signature || '').startsWith('v2:')) computeFaceSignature(item.crime_photo_data).then((faceSignature) => setRecord((current) => ({ ...current, faceSignature }))).catch(() => {});
   };
   const savePhoto = async (event) => {
     const file = event.target.files?.[0];
@@ -359,7 +337,7 @@ function Admin({ refs, onLogout }) {
         <Field name="address" value={record.address} onChange={(value) => setRecord({ ...record, address: value })}/>
         <label className="field full"><span>{labels.crimeDetail}</span><textarea value={record.crimeDetail} onChange={(event) => setRecord({ ...record, crimeDetail: event.target.value })} rows="4" required placeholder="Crime title and details"/></label>
         <FilePicker label="PDF document" accept="application/pdf,.pdf" dataName="crimePdfData" fileName="crimePdfName" value={record.crimePdfName} onChange={(files) => setRecord((current) => ({ ...current, ...files }))}/>
-        <FilePicker label="Human photo" accept="image/*" dataName="crimePhotoData" fileName="crimePhotoName" value={record.crimePhotoName} onChange={async (files) => { const signature = files.crimePhotoData ? await computeFaceSignature(files.crimePhotoData) : ''; setRecord((current) => ({ ...current, ...files, faceSignature: signature })); }}/>
+        <FilePicker label="Human photo" accept="image/*" dataName="crimePhotoData" fileName="crimePhotoName" value={record.crimePhotoName} onChange={async (files) => { let signature = ''; if (files.crimePhotoData) { try { signature = await computeFaceSignature(files.crimePhotoData); setMessage(''); } catch (scanError) { setMessage(faceErrorMessage(scanError) + ' The photo is saved but will not be searchable by face.'); } } setRecord((current) => ({ ...current, ...files, faceSignature: signature })); }}/>
       </div>
       {message && <div className="success">{message}</div>}<button className="primary" type="submit"><Plus size={18}/> {editId ? 'Repair record' : 'Save record'}</button>
     </form></>}

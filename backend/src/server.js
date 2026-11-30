@@ -17,6 +17,15 @@ const authenticate = (req, res, next) => {
 };
 const requireAdmin = (req, res, next) => req.admin?.role === 'admin' ? next() : res.status(403).json({ message: 'Administrator permission required.' });
 const requireAutoAdmin = (req, res, next) => req.admin?.id === 'admin' ? next() : res.status(403).json({ message: 'Only the auto administrator can manage account requests.' });
+const FACE_MATCH_THRESHOLD = 0.5; // keep in sync with frontend/src/faceMatch.js
+const parseSignature = (signature) => {
+  if (typeof signature !== 'string') return null;
+  try {
+    const values = JSON.parse(signature.startsWith('v2:') ? signature.slice(3) : signature);
+    return Array.isArray(values) && values.length === 128 && values.every(Number.isFinite) ? values : null;
+  } catch { return null; }
+};
+const faceDistance = (a, b) => { if (!a || !b) return Infinity; let sum = 0; for (let i = 0; i < 128; i += 1) sum += (a[i] - b[i]) ** 2; return Math.sqrt(sum); };
 const nrcParams = (body, reference) => [body.name?.trim(), reference.state_code, reference.township_code_mm, reference.id, body.nrcType, body.nrcNumber?.trim(), body.dateOfBirth || null, body.gender?.trim() || null, body.crimeDate, body.crimeSection?.trim(), body.crimeDetail?.trim(), '', body.crimePdfName?.trim() || null, body.crimePdfData || null, body.crimePhotoName?.trim() || null, body.crimePhotoData || null, body.faceSignature || null, body.fatherName?.trim() || null, body.address?.trim() || null];
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
@@ -125,17 +134,14 @@ app.get('/api/crimes/search', asyncRoute(async (req, res) => {
 app.post('/api/crimes/face-search', asyncRoute(async (req, res) => {
   const signature = String(req.body?.signature || '');
   const name = String(req.body?.name || '').trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(signature)) return res.status(400).json({ message: 'Unable to read the face photo.' });
-  const distance = (left, right) => {
-    let total = 0;
-    for (let index = 0; index < left.length && index < right.length; index += 1) {
-      let xor = parseInt(left[index], 16) ^ parseInt(right[index], 16);
-      while (xor) { total += xor & 1; xor >>= 1; }
-    }
-    return total + Math.abs(left.length - right.length) * 4;
-  };
-  const { rows } = await pool.query('SELECT id, name, nrc_state_code, nrc_township_code, nrc_type, nrc_number, date_of_birth, gender, crime_date, crime_section, crime_detail, crime_detail_text, crime_pdf_name, crime_pdf_data, crime_photo_name, crime_photo_data, face_signature, father_name, address, created_at FROM crime_records WHERE face_signature IS NOT NULL AND ($1 = \'\' OR LOWER(name) LIKE $2) ORDER BY crime_date DESC', [name, `%${name}%`]);
-  const matches = rows.filter((row) => distance(signature, row.face_signature || '') <= 10).sort((a, b) => distance(signature, a.face_signature || '') - distance(signature, b.face_signature || '') || String(b.crime_date).localeCompare(String(a.crime_date)));
+  const query = parseSignature(signature);
+  if (!query) return res.status(400).json({ message: 'Unable to read the face photo.' });
+  const { rows } = await pool.query('SELECT id, name, nrc_state_code, nrc_township_code, nrc_type, nrc_number, date_of_birth, gender, crime_date, crime_section, crime_detail, crime_detail_text, crime_pdf_name, crime_pdf_data, crime_photo_name, crime_photo_data, face_signature, father_name, address, created_at FROM crime_records WHERE face_signature LIKE \'v2:%\' AND ($1 = \'\' OR LOWER(name) LIKE $2)', [name, `%${name}%`]);
+  const matches = rows
+    .map((row) => ({ row, distance: faceDistance(query, parseSignature(row.face_signature)) }))
+    .filter((item) => item.distance <= FACE_MATCH_THRESHOLD)
+    .sort((x, y) => x.distance - y.distance)
+    .map(({ row, distance }) => { const { face_signature, ...rest } = row; return { ...rest, match_distance: Number(distance.toFixed(3)) }; });
   res.json(matches);
 }));
 app.get('/api/admin/crimes', authenticate, requireAdmin, asyncRoute(async (req, res) => {

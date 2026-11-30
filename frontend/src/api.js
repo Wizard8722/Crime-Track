@@ -1,3 +1,4 @@
+import { isValidSignature } from './faceMatch.js';
 import { verifyAdmin, createAccount, signInAccount, getAccount, listAccounts as listAccountsOffline, requestAdminAccess, setAccountRole, rejectAdminRequest, deleteAccount, changeAccountPassword, changeAdminPassword, updateAccountPhoto, searchRecords, searchRecordsByFace, allRecords, insertRecord, removeRecord, updateRecord, setRecordApproval } from './db.js';
 
 export const OFFLINE = import.meta.env.VITE_OFFLINE === 'true';
@@ -29,7 +30,12 @@ const referenceData = () => {
 };
 export const getNrcReference = async () => {
   if (OFFLINE) return referenceData();
-  try { return await (await fetch(`${API}/nrc-reference`)).json(); } catch { return []; }
+  try {
+    const response = await fetch(`${API}/nrc-reference`);
+    if (!response.ok) return referenceData();
+    const data = await response.json();
+    return Array.isArray(data) ? data : referenceData();
+  } catch { return referenceData(); }
 };
 const parseNrcSearch = (query) => {
   const source = typeof query === 'string' ? { number: query } : query || {};
@@ -76,7 +82,7 @@ export const searchCrimes = async (query) => {
 };
 export const searchCrimesByFace = async ({ signature, name = '' }) => {
   if (OFFLINE) {
-    if (!/^[0-9a-f]{64}$/.test(String(signature || ''))) return fail(400, 'Unable to read the face photo.');
+    if (!isValidSignature(signature)) return fail(400, 'Unable to read the face photo.');
     return ok(await searchRecordsByFace({ signature, name }));
   }
   return http('/crimes/face-search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ signature, name }) });

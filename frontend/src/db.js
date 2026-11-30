@@ -1,3 +1,4 @@
+import { isValidSignature, faceDistance, FACE_MATCH_THRESHOLD } from './faceMatch.js';
 // Offline database layer (IndexedDB).
 // In the Android APK this database lives inside the app's private storage on
 // the device, so every search / create / delete works with no internet.
@@ -214,27 +215,17 @@ export const searchRecords = async ({ number, stateCode, townshipCodes, type }) 
     .sort((a, b) => String(b.crime_date).localeCompare(String(a.crime_date)));
 };
 
-const signatureDistance = (left, right) => {
-  if (!left || !right || left.length !== right.length) return 256;
-  let distance = 0;
-  for (let index = 0; index < left.length; index += 1) {
-    let xor = parseInt(left[index], 16) ^ parseInt(right[index], 16);
-    while (xor) { distance += xor & 1; xor >>= 1; }
-  }
-  return distance;
-};
-
 export const searchRecordsByFace = async ({ signature, name = '' }) => {
-  if (!/^[0-9a-f]{64}$/.test(String(signature || ''))) return [];
+  if (!isValidSignature(signature)) return [];
   const db = await openDb();
   const rows = await toPromise(db.transaction('crime_records', 'readonly').objectStore('crime_records').getAll());
   const queryName = name.trim().toLowerCase();
   return rows
     .filter((row) => row.face_signature && (!queryName || String(row.name || '').toLowerCase().includes(queryName)))
-    .map((row) => ({ row, distance: signatureDistance(signature, row.face_signature) }))
-    .filter((item) => item.distance <= 10)
+    .map((row) => ({ row, distance: faceDistance(signature, row.face_signature) }))
+    .filter((item) => item.distance <= FACE_MATCH_THRESHOLD)
     .sort((a, b) => a.distance - b.distance || String(b.row.crime_date).localeCompare(String(a.row.crime_date)))
-    .map((item) => item.row);
+    .map((item) => ({ ...item.row, face_signature: undefined, match_distance: Number(item.distance.toFixed(3)) }));
 };
 
 export const allRecords = async (accountId = null) => {
