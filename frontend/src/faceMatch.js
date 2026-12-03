@@ -1,6 +1,6 @@
 // Pure helpers (no dependencies) shared by the online and offline search paths.
 // A face signature is "v2:" + JSON array of 128 numbers (a face embedding).
-export const FACE_MATCH_THRESHOLD = 0.5; // lower = stricter. 0.45-0.55 is a sensible range; 0.6 is face-api's default.
+export const FACE_MATCH_THRESHOLD = 0.55; // lower = stricter. 0.45-0.55 is a sensible range; 0.6 is face-api's default.
 
 export const parseSignature = (signature) => {
   if (typeof signature !== 'string' || !signature.startsWith('v2:')) return null;

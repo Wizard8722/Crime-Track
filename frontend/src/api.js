@@ -30,12 +30,7 @@ const referenceData = () => {
 };
 export const getNrcReference = async () => {
   if (OFFLINE) return referenceData();
-  try {
-    const response = await fetch(`${API}/nrc-reference`);
-    if (!response.ok) return referenceData();
-    const data = await response.json();
-    return Array.isArray(data) ? data : referenceData();
-  } catch { return referenceData(); }
+  try { return await (await fetch(`${API}/nrc-reference`)).json(); } catch { return []; }
 };
 const parseNrcSearch = (query) => {
   const source = typeof query === 'string' ? { number: query } : query || {};
@@ -167,10 +162,10 @@ export const createCrime = async (token, record) => {
     const reference = references.find((item) => String(item.id) === String(record.nrcReferenceId));
     const number = String(record.nrcNumber || '');
     const type = String(record.nrcType || '');
-    if (!record.name?.trim() || !reference || !['N','E','P'].includes(type) || !/^\d{6}$/.test(number) || !record.crimeDate || !record.crimeSection?.trim() || !record.crimeDetail?.trim()) return fail(400, MESSAGES.required);
+    if (!record.name?.trim() || !reference || !['N','E','P'].includes(type) || !/^\d{6}$/.test(number) || !record.crimeDate || !record.crimeDetail?.trim()) return fail(400, MESSAGES.required);
     const now = new Date().toISOString();
     const ownerId = token === 'local-admin' ? null : accountFromToken(token);
-    const row = { name: record.name.trim(), nrc_state_code: reference.state_code, nrc_township_code: reference.township_code_mm, nrc_reference_id: reference.id, nrc_type: type, nrc_number: number, date_of_birth: record.dateOfBirth || null, gender: record.gender?.trim() || null, crime_date: record.crimeDate, crime_section: record.crimeSection.trim(), crime_detail: record.crimeDetail.trim(), crime_detail_text: '', crime_pdf_name: record.crimePdfName || null, crime_pdf_data: record.crimePdfData || null, crime_photo_name: record.crimePhotoName || null, crime_photo_data: record.crimePhotoData || null, face_signature: record.faceSignature || null, father_name: record.fatherName?.trim() || null, address: record.address?.trim() || null, approval_status: token === 'local-admin' ? 'approved' : 'pending', created_at: now, updated_at: now };
+    const row = { name: record.name.trim(), nrc_state_code: reference.state_code, nrc_township_code: reference.township_code_mm, nrc_reference_id: reference.id, nrc_type: type, nrc_number: number, date_of_birth: record.dateOfBirth || null, gender: record.gender?.trim() || null, crime_date: record.crimeDate, crime_section: '', crime_detail: record.crimeDetail.trim(), crime_detail_text: '', crime_pdf_name: record.crimePdfName || null, crime_pdf_data: record.crimePdfData || null, crime_photo_name: record.crimePhotoName || null, crime_photo_data: record.crimePhotoData || null, face_signature: record.faceSignature || null, father_name: record.fatherName?.trim() || null, address: record.address?.trim() || null, approval_status: token === 'local-admin' ? 'approved' : 'pending', created_at: now, updated_at: now };
     return ok(await insertRecord(row, accountFromToken(token)));
   }
   return http('/admin/crimes', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders(token) }, body: JSON.stringify(record) });
@@ -202,7 +197,7 @@ export const updateCrime = async (token, id, record) => {
     name: record.name?.trim(), nrc_state_code: reference.state_code, nrc_township_code: reference.township_code_mm,
     nrc_reference_id: reference.id, nrc_type: record.nrcType, nrc_number: String(record.nrcNumber || ''),
     date_of_birth: record.dateOfBirth || null, gender: record.gender || null, crime_date: record.crimeDate,
-    crime_section: record.crimeSection?.trim(), crime_detail: record.crimeDetail?.trim(),
+    crime_section: '', crime_detail: record.crimeDetail?.trim(),
     crime_detail_text: '', crime_pdf_name: record.crimePdfName || null,
     crime_pdf_data: record.crimePdfData || null, crime_photo_name: record.crimePhotoName || null,
     crime_photo_data: record.crimePhotoData || null, face_signature: record.faceSignature || null,

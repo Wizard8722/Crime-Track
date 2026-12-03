@@ -17,7 +17,7 @@ const authenticate = (req, res, next) => {
 };
 const requireAdmin = (req, res, next) => req.admin?.role === 'admin' ? next() : res.status(403).json({ message: 'Administrator permission required.' });
 const requireAutoAdmin = (req, res, next) => req.admin?.id === 'admin' ? next() : res.status(403).json({ message: 'Only the auto administrator can manage account requests.' });
-const FACE_MATCH_THRESHOLD = 0.5; // keep in sync with frontend/src/faceMatch.js
+const FACE_MATCH_THRESHOLD = 0.55; // keep in sync with frontend/src/faceMatch.js
 const parseSignature = (signature) => {
   if (typeof signature !== 'string') return null;
   try {
@@ -26,7 +26,7 @@ const parseSignature = (signature) => {
   } catch { return null; }
 };
 const faceDistance = (a, b) => { if (!a || !b) return Infinity; let sum = 0; for (let i = 0; i < 128; i += 1) sum += (a[i] - b[i]) ** 2; return Math.sqrt(sum); };
-const nrcParams = (body, reference) => [body.name?.trim(), reference.state_code, reference.township_code_mm, reference.id, body.nrcType, body.nrcNumber?.trim(), body.dateOfBirth || null, body.gender?.trim() || null, body.crimeDate, body.crimeSection?.trim(), body.crimeDetail?.trim(), '', body.crimePdfName?.trim() || null, body.crimePdfData || null, body.crimePhotoName?.trim() || null, body.crimePhotoData || null, body.faceSignature || null, body.fatherName?.trim() || null, body.address?.trim() || null];
+const nrcParams = (body, reference) => [body.name?.trim(), reference.state_code, reference.township_code_mm, reference.id, body.nrcType, body.nrcNumber?.trim(), body.dateOfBirth || null, body.gender?.trim() || null, body.crimeDate, '', body.crimeDetail?.trim(), '', body.crimePdfName?.trim() || null, body.crimePdfData || null, body.crimePhotoName?.trim() || null, body.crimePhotoData || null, body.faceSignature || null, body.fatherName?.trim() || null, body.address?.trim() || null];
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.get('/api/nrc-reference', asyncRoute(async (req, res) => { const { rows } = await pool.query('SELECT * FROM nrc_reference ORDER BY state_code, township_mm'); res.json(rows); }));
@@ -152,7 +152,7 @@ app.post('/api/admin/crimes', authenticate, requireAdmin, asyncRoute(async (req,
   const { rows: references } = await pool.query('SELECT id, state_code, township_code_mm FROM nrc_reference WHERE id=$1', [req.body.nrcReferenceId]);
   const reference = references[0];
   const values = nrcParams(req.body, reference || {});
-  if (!values[0] || !reference || !['N','E','P'].includes(values[4]) || !/^\d{6}$/.test(values[5]) || !values[8] || !values[9] || !values[10]) return res.status(400).json({ message: 'လိုအပ်သော အချက်အလက်များကို ဖြည့်ပါ။' });
+  if (!values[0] || !reference || !['N','E','P'].includes(values[4]) || !/^\d{6}$/.test(values[5]) || !values[8] || !values[10]) return res.status(400).json({ message: 'လိုအပ်သော အချက်အလက်များကို ဖြည့်ပါ။' });
   const status = req.admin.id === 'admin' ? 'approved' : 'pending';
   const ownerId = req.admin.id === 'admin' ? null : req.admin.id;
   const { rows } = await pool.query('INSERT INTO crime_records (name,nrc_state_code,nrc_township_code,nrc_reference_id,nrc_type,nrc_number,date_of_birth,gender,crime_date,crime_section,crime_detail,crime_detail_text,crime_pdf_name,crime_pdf_data,crime_photo_name,crime_photo_data,face_signature,father_name,address,owner_id,approval_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING *', [...values, ownerId, status]); res.status(201).json(rows[0]);
@@ -173,7 +173,7 @@ app.patch('/api/admin/crimes/:id', authenticate, requireAdmin, asyncRoute(async 
   if (!reference) return res.status(400).json({ message: 'Required information is missing.' });
   const { rows: updated } = await pool.query('UPDATE crime_records SET name=$1,nrc_state_code=$2,nrc_township_code=$3,nrc_reference_id=$4,nrc_type=$5,nrc_number=$6,date_of_birth=$7,gender=$8,crime_date=$9,crime_section=$10,crime_detail=$11,crime_detail_text=$12,crime_pdf_name=$13,crime_pdf_data=$14,crime_photo_name=$15,crime_photo_data=$16,face_signature=$17,father_name=$18,address=$19,approval_status=$20,updated_at=NOW() WHERE id=$21 RETURNING *', [
     req.body.name?.trim(), reference.state_code, reference.township_code_mm, reference.id, req.body.nrcType, req.body.nrcNumber,
-    req.body.dateOfBirth || null, req.body.gender || null, req.body.crimeDate, req.body.crimeSection?.trim(), req.body.crimeDetail?.trim(),
+    req.body.dateOfBirth || null, req.body.gender || null, req.body.crimeDate, '', req.body.crimeDetail?.trim(),
     '', req.body.crimePdfName || null, req.body.crimePdfData || null, req.body.crimePhotoName || null,
     req.body.crimePhotoData || null, req.body.faceSignature || null, req.body.fatherName?.trim() || null, req.body.address?.trim() || null,
     req.admin.id === 'admin' ? 'approved' : 'pending', req.params.id

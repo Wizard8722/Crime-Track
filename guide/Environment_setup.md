@@ -34,3 +34,11 @@ The three selectors represent state/township code, NRC type (`N`, `E`, or `P`), 
 ## Production notes
 
 Before production use, put the API behind HTTPS, set a long random `JWT_SECRET`, use a dedicated PostgreSQL role with limited permissions, restrict `FRONTEND_ORIGIN`, and replace the single-admin environment login with your organization’s identity system and audit logging.
+
+## Face scan (face recognition)
+
+Face search uses `@vladmandic/face-api` face embeddings (128 numbers per face). `npm install` in `frontend` installs it and copies the model files to `frontend/public/models` (also done automatically before `dev`, `build` and `build:offline`). The APK build (`apk/build-apk.ps1`) bundles these models, so face scan works fully offline on Android.
+
+Match threshold: `FACE_MATCH_THRESHOLD = 0.55` in `frontend/src/faceMatch.js` and `backend/src/server.js` (keep both equal). Lower = stricter.
+
+Records saved before this update have an old signature. Open each one in Admin (Repair record) and save it, or re-upload its photo, so it becomes searchable by face. Always confirm a face match with the NRC number or other evidence.

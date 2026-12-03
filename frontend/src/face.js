@@ -41,3 +41,26 @@ export const faceErrorMessage = (error) => ({
   MULTIPLE_FACES: 'More than one face found. Only one person should be in the photo.',
   MODELS_FAILED: 'Face models could not be loaded. Run "npm install" in the frontend folder so public/models is created.'
 }[error?.message] || 'Unable to read the face photo.');
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Live camera scan: samples several frames and averages their embeddings.
+// One blurry or oddly lit frame no longer decides the result (this is what makes phone face-unlock stable).
+export const computeFaceSignatureFromVideo = async (video, frames = 6, delayMs = 150) => {
+  try { await loadFaceModels(); } catch { throw new Error('MODELS_FAILED'); }
+  const descriptors = [];
+  let sawMultiple = false;
+  for (let i = 0; i < frames; i += 1) {
+    const faces = await faceapi
+      .detectAllFaces(video, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.6 }))
+      .withFaceLandmarks()
+      .withFaceDescriptors();
+    if (faces.length === 1) descriptors.push(faces[0].descriptor);
+    else if (faces.length > 1) sawMultiple = true;
+    if (i < frames - 1) await sleep(delayMs);
+  }
+  if (descriptors.length < 2) throw new Error(sawMultiple ? 'MULTIPLE_FACES' : 'NO_FACE');
+  const mean = new Array(128).fill(0);
+  descriptors.forEach((d) => d.forEach((v, k) => { mean[k] += v / descriptors.length; }));
+  return `v2:${JSON.stringify(mean.map((v) => Math.round(v * 10000) / 10000))}`;
+};

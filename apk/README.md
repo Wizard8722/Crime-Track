@@ -31,7 +31,7 @@ cd "apk"
 powershell -ExecutionPolicy Bypass -File .\build-apk.ps1
 ```
 
-Result: **`apk\Crime-Detector-debug.apk`** (debug-signed, ready to install).
+Result: **`apk\Z- Tracker-debug.apk`** (debug-signed, ready to install).
 
 The script performs all steps:
 
@@ -44,7 +44,7 @@ The script performs all steps:
 ## Install on a phone
 
 ```powershell
-adb install "apk\Crime-Detector-debug.apk"
+adb install "apk\Z- Tracker-debug.apk"
 ```
 
 …or copy the APK to the device and open it (allow "install from unknown sources").
@@ -74,7 +74,7 @@ login remains available from the same sign-in screen.
 Change them in **`frontend/.env.offline`** (`VITE_ADMIN_USERNAME`,
 `VITE_ADMIN_PASSWORD`) *before* building. The credentials are seeded (hashed)
 into the on-device database on first launch — to re-seed after changing them,
-clear the app's storage (Settings → Apps → Crime Track → Storage → Clear data).
+clear the app's storage (Settings → Apps → Z- Tracker → Storage → Clear data).
 
 ## Where is the data stored?
 
@@ -96,7 +96,7 @@ The app makes **no network requests** at runtime.
 `apk/capacitor.config.json`:
 
 ```json
-{ "appId": "com.crimetrack.app", "appName": "Crime Detector" }
+{ "appId": "com.crimetrack.app", "appName": "Z- Tracker" }
 ```
 
 Change `appId` before the first build (changing it later creates a "different"
