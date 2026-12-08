@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Search, ShieldCheck, LogIn, Trash2, Plus, CalendarDays, Camera, User, FileText, Users, Pencil, KeyRound, MoreHorizontal } from 'lucide-react';
+import { Search, ShieldCheck, LogIn, Trash2, Plus, CalendarDays, Camera, User, FileText, Users, Pencil, KeyRound, MoreHorizontal, RotateCcw } from 'lucide-react';
 import './styles.css';
 import { computeFaceSignature, computeFaceSignatureFromVideo, faceErrorMessage } from './face.js';
 
@@ -60,12 +60,12 @@ function RecordDetails({ record, refs }) {
     </div>
   </article>;
 }
-function Results({ results, refs, selectable = false }) {
+function Results({ results, refs, selectable = false, onClear }) {
   const [selectedId, setSelectedId] = useState(null);
   useEffect(() => { setSelectedId(null); }, [results]);
   if (!results) return null;
   const selectedRecord = results.find((record) => String(record.id) === String(selectedId));
-  return <section className="results"><div className="section-title"><div><span className="eyebrow">ရှာဖွေမှုရလဒ်</span><h2>{results.length ? `မှတ်တမ်း ${results.length} ခု တွေ့ရှိသည်` : 'မှတ်တမ်းမတွေ့ပါ'}</h2></div></div>
+  return <section className="results"><div className="section-title results-heading"><div><span className="eyebrow">ရှာဖွေမှုရလဒ်</span><h2>{results.length ? `မှတ်တမ်း ${results.length} ခု တွေ့ရှိသည်` : 'မှတ်တမ်းမတွေ့ပါ'}</h2></div>{onClear && <button className="ghost" type="button" onClick={onClear}><RotateCcw size={16}/> Clear results</button>}</div>
     {selectable
       ? <><div className="nrc-matches" aria-label="Matching NRC records">{results.map((record) => <button className={String(record.id) === String(selectedId) ? 'nrc-match active' : 'nrc-match'} key={record.id} type="button" onClick={() => setSelectedId(record.id)}><strong>{record.name}</strong><span>{nrcText(record, refs)}</span></button>)}</div>{selectedRecord && <RecordDetails record={selectedRecord} refs={refs}/>}</>
       : results.map((record) => <RecordDetails record={record} refs={refs} key={record.id}/>)}
@@ -74,6 +74,7 @@ function Results({ results, refs, selectable = false }) {
 function PublicSearch({ refs }) {
   const [searchNrc,setSearchNrc] = useState({nrcStateCode:'',nrcReferenceId:'',nrcTownshipCode:'',nrcType:'',nrcNumber:''});
   const [results,setResults] = useState(null);
+  const [resultKind,setResultKind] = useState(null);
   const [error,setError] = useState('');
   const [searchSubTab,setSearchSubTab] = useState('nrc');
   const [faceName,setFaceName] = useState('');
@@ -87,7 +88,7 @@ function PublicSearch({ refs }) {
   const search = async (event) => {
     event.preventDefault(); setError('');
     const response = await searchCrimes({number:searchNrc.nrcNumber,stateCode:searchNrc.nrcStateCode,townshipCode:searchNrc.nrcTownshipCode,type:searchNrc.nrcType});
-    if (!response.ok) setError(response.data?.message); else setResults(response.data);
+    if (!response.ok) setError(response.data?.message); else { setResults(response.data); setResultKind('nrc'); }
   };
   const openCamera = async () => {
     setError('');
@@ -138,9 +139,19 @@ function PublicSearch({ refs }) {
     event.preventDefault(); setError('');
     if (!signature) return setError('Open the in-app camera and capture a crime photo first.');
     const response = await searchCrimesByFace({ signature, name: faceName });
-    if (!response.ok) setError(response.data?.message); else { setResults(response.data); if (!response.data.length) setError('No matching record found for this face. Try again facing the camera in good light.'); }
+    if (!response.ok) setError(response.data?.message); else { setResults(response.data); setResultKind('face'); if (!response.data.length) setError('No matching record found for this face. Try again facing the camera in good light.'); }
   };
-  return <main><section className="hero"><div className="hero-copy"><span className="eyebrow"><ShieldCheck size={15}/> အစိုးရ အသုံးပြုရန်</span><h1>Crime<br/><em>Detector</em></h1><p>NRC နံပါတ် သို့မဟုတ် လူပုံဖြင့် ပြစ်မှုမှတ်တမ်းကို ရှာဖွေပါ။</p></div>
+  const clearFaceSearch = () => {
+    closeCamera();
+    setResults(null);
+    setResultKind(null);
+    setFaceName('');
+    setFacePhoto('');
+    setFacePhotoName('');
+    setSignature('');
+    setError('');
+  };
+  return <main><section className="hero"><div className="hero-copy"><span className="eyebrow"><ShieldCheck size={15}/> အစိုးရ အသုံးပြုရန်</span><h1>Z- <br/><em>Tracker</em></h1><p>NRC နံပါတ် သို့မဟုတ် လူပုံဖြင့် ပြစ်မှုမှတ်တမ်းကို ရှာဖွေပါ။</p></div>
     <div className="search-panel-stack">
       <div className="subtabs" role="tablist"><button type="button" className={searchSubTab==='nrc'?'active':''} onClick={() => { closeCamera(); setSearchSubTab('nrc'); setError(''); }}>NRC Search</button><button type="button" className={searchSubTab==='face'?'active':''} onClick={() => { setSearchSubTab('face'); setError(''); }}>Face Scan</button></div>
       {searchSubTab === 'nrc'
@@ -150,7 +161,7 @@ function PublicSearch({ refs }) {
           {cameraOpen && <div className="camera-box"><video ref={videoRef} autoPlay playsInline muted onCanPlay={() => setCameraReady(true)}/><button className="primary" type="button" onClick={captureFace} disabled={!cameraReady}><Camera size={18}/> Capture crime photo</button><button className="ghost" type="button" onClick={closeCamera}>Close camera</button></div>}
           {facePhoto && <img className="face-preview" src={facePhoto} alt="Captured face"/>}{facePhotoName && <small>Captured: {facePhotoName}</small>}{error && <div className="error">{error}</div>}<button className="primary" type="submit"><Search size={18}/> Face ဖြင့်ရှာဖွေမည်</button></form>}
     </div>
-  </section><Results results={results} refs={refs} selectable={searchSubTab === 'nrc'}/></main>;
+  </section><Results results={results} refs={refs} selectable={searchSubTab === 'nrc'} onClear={resultKind === 'face' ? clearFaceSearch : undefined}/></main>;
 }
 function Admin({ refs, onLogout }) {
   const [token, setToken] = useState(localStorage.getItem('crime_token'));
@@ -346,5 +357,5 @@ function Admin({ refs, onLogout }) {
       return <div className="admin-row" key={item.id}><div><strong>{item.name}</strong><span>{nrcText(item, refs)} · {item.crime_detail}</span><span>Status: {item.approval_status || 'approved'}</span></div><div className="account-actions">{isAutoAdmin && (item.approval_status || 'approved') === 'pending' && <button className="ghost" type="button" onClick={async () => { await approveCrime(token,item.id,'approved'); load(); }}>Accept</button>}{(isAutoAdmin || ownsRecord) && <button className="ghost" type="button" onClick={() => startEdit(item)}><Pencil size={16}/> Repair</button>}{(isAutoAdmin || ownsRecord) && <button className="icon-button" title="Delete" onClick={() => remove(item.id)}><Trash2 size={17}/></button>}</div></div>;
     })}</section>}
   </main>;
-}function App(){ const [refs,setRefs]=useState([]); const [admin,setAdmin]=useState(location.pathname.startsWith('/admin')); useEffect(()=>{getNrcReference().then(setRefs).catch(()=>setRefs([]));},[]); useEffect(()=>{ const onPopState = () => setAdmin(location.pathname.startsWith('/admin')); window.addEventListener('popstate', onPopState); return () => window.removeEventListener('popstate', onPopState); },[]); const go = (path, nextAdmin) => (event) => { event.preventDefault(); if (location.pathname !== path) history.pushState({}, '', path); setAdmin(nextAdmin); }; const logout = () => { localStorage.removeItem('crime_token'); if (location.pathname !== '/') history.pushState({}, '', '/'); setAdmin(false); }; return <><header><a className="brand" href="/" onClick={go('/', false)}>CT<span>/</span>01</a><nav><a className={!admin?'active':''} href="/" onClick={go('/', false)}>ရှာဖွေခြင်း</a><a className={admin?'active':''} href="/admin" onClick={go('/admin', true)}>Account</a></nav><span className="status"><i/> {OFFLINE ? 'စက်အတွင်း ဒေတာသိမ်းထားသည်' : 'စနစ်အလုပ်လုပ်နေသည်'}</span></header>{admin?<Admin refs={refs} onLogout={logout}/>:<PublicSearch refs={refs}/>}<footer>Crime Detector</footer></>; }
+}function App(){ const [refs,setRefs]=useState([]); const [admin,setAdmin]=useState(location.pathname.startsWith('/admin')); useEffect(()=>{getNrcReference().then(setRefs).catch(()=>setRefs([]));},[]); useEffect(()=>{ const onPopState = () => setAdmin(location.pathname.startsWith('/admin')); window.addEventListener('popstate', onPopState); return () => window.removeEventListener('popstate', onPopState); },[]); const go = (path, nextAdmin) => (event) => { event.preventDefault(); if (location.pathname !== path) history.pushState({}, '', path); setAdmin(nextAdmin); }; const logout = () => { localStorage.removeItem('crime_token'); if (location.pathname !== '/') history.pushState({}, '', '/'); setAdmin(false); }; return <><header><a className="brand" href="/" onClick={go('/', false)}>CT<span>/</span>01</a><nav><a className={!admin?'active':''} href="/" onClick={go('/', false)}>ရှာဖွေခြင်း</a><a className={admin?'active':''} href="/admin" onClick={go('/admin', true)}>Account</a></nav><span className="status"><i/> {OFFLINE ? 'စက်အတွင်း ဒေတာသိမ်းထားသည်' : 'စနစ်အလုပ်လုပ်နေသည်'}</span></header>{admin?<Admin refs={refs} onLogout={logout}/>:<PublicSearch refs={refs}/>}<footer>Z- Tracker</footer></>; }
 createRoot(document.getElementById('root')).render(<App/>);

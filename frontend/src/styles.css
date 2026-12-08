@@ -43,3 +43,5 @@ body{min-height:100vh;background:linear-gradient(135deg,#10251db8,#10251da6),url
   .subtabs{gap:4px}
   .subtabs button{padding:8px 10px;font-size:12px}
 }
+.results-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.results-heading button{display:flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
