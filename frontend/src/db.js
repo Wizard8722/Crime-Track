@@ -7,7 +7,8 @@ const DB_NAME = 'crime_track';
 const DB_VERSION = 5;
 
 const DEFAULT_USERNAME = import.meta.env.VITE_ADMIN_USERNAME || 'admin';
-const DEFAULT_PASSWORD = import.meta.env.VITE_ADMIN_PASSWORD || 'admin123';
+const DEFAULT_PASSWORD = import.meta.env.VITE_ADMIN_PASSWORD || 'Admin@123';
+const LEGACY_DEFAULT_PASSWORD = 'admin123';
 
 let dbPromise = null;
 
@@ -78,7 +79,12 @@ const randomSalt = () => {
 const getMeta = (db, key) => toPromise(db.transaction('meta', 'readonly').objectStore('meta').get(key));
 
 const ensureAdmin = async (db) => {
-  if (await getMeta(db, 'admin')) return;
+  const existingAdmin = await getMeta(db, 'admin');
+  if (existingAdmin) {
+    const usesLegacyPassword = existingAdmin.username === DEFAULT_USERNAME
+      && (await hashPassword(LEGACY_DEFAULT_PASSWORD, existingAdmin.salt)) === existingAdmin.hash;
+    if (!usesLegacyPassword) return;
+  }
   const salt = randomSalt();
   const store = db.transaction('meta', 'readwrite').objectStore('meta');
   await toPromise(store.put({ key: 'admin', username: DEFAULT_USERNAME, salt, hash: await hashPassword(DEFAULT_PASSWORD, salt) }));
